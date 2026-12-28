@@ -109,7 +109,7 @@ class WebTests(unittest.TestCase):
         failed = editor.post("/ui/briefs", data={**data, "summary": "{"})
         self.assertEqual(failed.status_code, 422)
         self.assertIn("Fill weekday tables", failed.text)
-        self.assertIn("Draft 1: Pending review", editor.post("/ui/briefs", data=data).text)
+        self.assertRegex(editor.post("/ui/briefs", data=data).text, r"Draft 1\s+<span[^>]*>Pending review")
 
     def test_A09_operator_retry(self):
         app.state.provider.script = [http_error(503)] * 3

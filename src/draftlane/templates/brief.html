@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "badge.html" import badge %}
 {% block title %}{{ brief.campaign_id }}{% endblock %}
 {% block main %}
 <h1>{{ brief.campaign_id }}, {{ brief.channel }}</h1>
@@ -19,7 +20,7 @@
 </section>
 <section>
   {% if draft %}
-  <h2>Draft {{ draft.version }}: {{ draft.status|words }}</h2>
+  <h2>Draft {{ draft.version }} {{ badge(draft.status) }}</h2>
   {% if draft.subject %}<p><strong>Subject:</strong> {{ draft.subject }}</p>{% endif %}
   <p class="copy">{{ draft.body }}</p>
   <p class="quiet">{{ draft.origin|words }} by {{ draft.author }}, {{ draft.created_at|utc }}. Provider: {{ draft.provider_mode }}.</p>
@@ -58,6 +59,6 @@
 
 {% if versions %}<h2>Versions</h2>
 <div class="scroll"><table><thead><tr><th>Version</th><th>Status</th><th>Author</th><th>Decision</th><th>Text</th></tr></thead>
-<tbody>{% for v in versions %}<tr><td>{{ v.version }}</td><td>{{ v.status|words }}</td><td>{{ v.author }}</td>
-<td>{% if v.outcome %}{{ v.outcome|words }} by {{ v.decided_by }}{% if v.reason %}: {{ v.reason }}{% endif %}{% else %}None{% endif %}</td><td>{{ v.body }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+<tbody>{% for v in versions %}<tr><td>{{ v.version }}</td><td>{{ badge(v.status) }}</td><td>{{ v.author }}</td>
+<td>{% if v.outcome %}{{ v.outcome|words }} by {{ v.decided_by }}{% if v.reason %}: {{ v.reason }}{% endif %}{% else %}None{% endif %}</td><td class="words">{{ v.body }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 {% endblock %}

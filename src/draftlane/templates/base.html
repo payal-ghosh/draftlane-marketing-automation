@@ -14,10 +14,10 @@
   <strong>DraftLane</strong>
   {% if actor %}
   <nav aria-label="Main">
-    <a href="/ui">Queue</a>
-    {% if 'editor' in actor.roles %}<a href="/ui/new">New brief</a>{% endif %}
-    <a href="/ui/runs">Runs</a>
-    <a href="/ui/outbox">Outbox</a>
+    <a href="/ui"{% if request.url.path == '/ui' %} aria-current="page"{% endif %}>Queue</a>
+    {% if 'editor' in actor.roles %}<a href="/ui/new"{% if request.url.path == '/ui/new' %} aria-current="page"{% endif %}>New brief</a>{% endif %}
+    <a href="/ui/runs"{% if request.url.path == '/ui/runs' %} aria-current="page"{% endif %}>Runs</a>
+    <a href="/ui/outbox"{% if request.url.path == '/ui/outbox' %} aria-current="page"{% endif %}>Outbox</a>
   </nav>
   <form method="post" action="/ui/logout">{% include "csrf.html" %}<button class="plain">Sign out {{ actor.username }}</button></form>
   {% endif %}

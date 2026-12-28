@@ -1,10 +1,11 @@
 {% extends "base.html" %}
+{% from "badge.html" import badge %}
 {% block title %}Runs{% endblock %}
 {% block main %}
 <h1>Runs</h1>
 <p>{% if latency is not none %}{{ approvals }} approved. Mean wait for approval: {{ '%.1f'|format(latency) }} minutes.{% else %}Nothing has been approved yet.{% endif %}</p>
 {% if rows %}<div class="scroll"><table><thead><tr><th>Run</th><th>State</th><th>Attempts</th><th>Seconds</th><th>Failure</th><th>Provider</th><th>Queued</th><th></th></tr></thead>
-<tbody>{% for r in rows %}<tr><td><a href="/ui/briefs/{{ r.brief_id }}">{{ r.id[4:] }}</a></td><td>{{ r.state|words }}</td><td>{{ r.attempt }}</td>
+<tbody>{% for r in rows %}<tr><td><a href="/ui/briefs/{{ r.brief_id }}">{{ r.id[4:] }}</a></td><td>{{ badge(r.state) }}</td><td>{{ r.attempt }}</td>
 <td>{{ '%.0f'|format(r.seconds) if r.seconds is not none }}</td><td>{{ r.error_code or '' }}</td><td>{{ r.provider_mode }}</td><td>{{ r.created_at|utc }}</td>
 <td>{% if r.can_retry and 'operator' in actor.roles %}<form method="post" action="/ui/runs/{{ r.id }}/retry">{% include "csrf.html" %}<button>Retry</button></form>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
 {% else %}<p>No runs yet.</p>{% endif %}

@@ -4,6 +4,8 @@
 
 **Layout:** `run.py` (commands), `src/draftlane/` with `content.py` (input shapes and copy checks), `provider.py` (prompt and mock), `service.py` (runs, review, outbox), `web.py` (API and pages), `auth.py`, `db.py`, `cli.py`, `migrations/`, `templates/`.
 
+**Look:** neutral surfaces, thin borders and tinted status labels, modelled on the ReUI component library (reui.io). None of its code is used. Light and dark follow the system setting.
+
 **Run and test:** see the README. Local data, `outbox/` and `events.log` are in `var/`.
 
 **Decisions**

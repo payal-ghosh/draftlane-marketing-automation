@@ -1,11 +1,12 @@
 {% extends "base.html" %}
+{% from "badge.html" import badge %}
 {% block title %}Queue{% endblock %}
 {% block main %}
 <h1>Queue</h1>
 {% if rows %}<div class="scroll"><table>
 <thead><tr><th>Campaign</th><th>Channel</th><th>Status</th><th>Version</th><th>Age</th><th>Author</th><th></th></tr></thead>
 <tbody>{% for r in rows %}<tr><td>{{ r.campaign_id }}</td><td>{{ r.channel|words }}</td>
-<td>{% if r.run_state in ('queued', 'generating') %}{{ r.run_state|words }}{% elif r.status %}{{ r.status|words }}{% if r.run_state == 'failed' %} <span class="tag">Last run failed</span>{% endif %}{% else %}<span class="tag">Run failed</span>{% endif %}</td>
+<td>{% if r.run_state in ('queued', 'generating') %}{{ badge(r.run_state) }}{% elif r.status %}{{ badge(r.status) }}{% if r.run_state == 'failed' %} <span class="badge warning">Last run failed</span>{% endif %}{% else %}<span class="badge warning">Run failed</span>{% endif %}</td>
 <td>{{ r.version or '' }}</td><td>{{ (r.drafted_at or r.created_at)|age }}</td><td>{{ r.author }}</td>
 <td><a href="/ui/briefs/{{ r.id }}">Open {{ r.campaign_id }}</a></td></tr>{% endfor %}</tbody></table></div>
 {% else %}<p>No briefs yet.{% if 'editor' in actor.roles %} <a href="/ui/new">Write the first one</a>.{% endif %}</p>{% endif %}
