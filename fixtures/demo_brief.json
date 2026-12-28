@@ -1,0 +1,14 @@
+{
+  "campaign_id": "C02",
+  "objective": "Bring regular customers back for weekday dinners",
+  "audience_description": "People who have ordered dinner before",
+  "channel": "email",
+  "tone": "friendly",
+  "approved_facts": [
+    "Dinner is served from 7 pm to 11 pm",
+    "The weekday thali has 6 dishes",
+    "Delivery covers central Kolkata"
+  ],
+  "prohibited_terms": ["cheapest", "guaranteed"],
+  "cta": "Order dinner tonight."
+}

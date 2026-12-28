@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}{{ brief.campaign_id }}{% endblock %}
+{% block main %}
+<h1>{{ brief.campaign_id }}, {{ brief.channel }}</h1>
+{% if busy %}<p role="status">Creating a draft. This page updates by itself.</p>
+{% elif run and run.state == 'failed' %}<p class="alert">The last run failed ({{ run.error_code }}, {{ run.attempt }} attempt{{ 's' if run.attempt != 1 }}). {% if run.error_code in ('invalid_reply', 'failed_checks') %}The reply did not pass the checks. Create another draft.{% else %}An operator can retry a temporary failure under Runs.{% endif %}</p>{% endif %}
+<div class="columns">
+<section>
+  <h2>Brief</h2>
+  <dl>
+    <div><dt>Objective</dt><dd>{{ brief.objective }}</dd></div>
+    <div><dt>Audience</dt><dd>{{ brief.audience_description }}</dd></div>
+    <div><dt>Tone</dt><dd>{{ brief.tone|words }}</dd></div>
+    <div><dt>Action</dt><dd>{{ brief.cta }}</dd></div>
+    <div><dt>Avoid</dt><dd>{{ brief.prohibited_terms|join(', ') or 'Nothing listed' }}</dd></div>
+  </dl>
+  <h3>Approved facts</h3>
+  <ul>{% for id, fact in brief.facts.items() %}<li>{{ id }}: {{ fact }}{% if id in used %} <strong>(used)</strong>{% endif %}</li>{% endfor %}</ul>
+</section>
+<section>
+  {% if draft %}
+  <h2>Draft {{ draft.version }}: {{ draft.status|words }}</h2>
+  {% if draft.subject %}<p><strong>Subject:</strong> {{ draft.subject }}</p>{% endif %}
+  <p class="copy">{{ draft.body }}</p>
+  <p class="quiet">{{ draft.origin|words }} by {{ draft.author }}, {{ draft.created_at|utc }}. Provider: {{ draft.provider_mode }}.</p>
+  <h3>Performance note</h3>
+  <p>{{ draft.performance_note or 'No summary was given, so no results are claimed.' }}</p>
+  {% else %}<h2>Draft</h2><p>No draft yet.</p>{% endif %}
+</section>
+</div>
+
+{% if draft and draft.status == 'pending_review' and 'reviewer' in actor.roles %}
+<h2>Review version {{ draft.version }}</h2>
+{% if own %}<p>You wrote this brief or draft, so another reviewer must decide.</p>{% else %}
+<form method="post" action="/ui/briefs/{{ brief_id }}/review" class="stack wide">{% include "csrf.html" %}
+  <input type="hidden" name="version" value="{{ draft.version }}"><input type="hidden" name="content_hash" value="{{ draft.content_hash }}">
+  <label class="check"><input type="checkbox" name="meaning_verified" value="yes"> I compared the meaning with the approved facts</label>
+  <label>Reason (required to reject) <input name="reason" maxlength="500"></label>
+  <div class="row"><button name="outcome" value="approved">Approve version {{ draft.version }}</button><button name="outcome" value="rejected" class="danger">Reject</button></div>
+</form>{% endif %}{% endif %}
+
+{% if 'editor' in actor.roles and not busy %}
+{% if draft %}
+<h2>Edit as a new version</h2>
+<form method="post" action="/ui/briefs/{{ brief_id }}/edit" class="stack wide">{% include "csrf.html" %}
+  <input type="hidden" name="version" value="{{ draft.version }}">
+  {% if brief.channel == 'email' %}<label>Subject <input name="subject" maxlength="80" value="{{ form.subject if form else draft.subject }}" required></label>{% endif %}
+  <label>Body <textarea name="body" rows="6" maxlength="1000" required>{{ form.body if form else draft.body }}</textarea></label>
+  <fieldset><legend>Facts used</legend>{% for id, fact in brief.facts.items() %}<label class="check"><input type="checkbox" name="fact_{{ id }}"{% if (form and 'fact_' ~ id in form) or (not form and id in used) %} checked{% endif %}> {{ id }}: {{ fact }}</label>{% endfor %}</fieldset>
+  <button>Save new version</button></form>
+{% endif %}
+<form method="post" action="/ui/briefs/{{ brief_id }}/generate" class="row">{% include "csrf.html" %}
+  <input type="hidden" name="key" value="{{ key }}"><button class="plain">Create another draft</button></form>
+{% endif %}
+
+{% if changes %}<h2>Changes since version {{ versions[1].version }}</h2>
+<ul class="diff">{% for line in changes %}<li class="{{ {'+': 'added', '-': 'removed'}.get(line[0], 'same') }}">{{ {'+': 'Added: ', '-': 'Removed: '}.get(line[0], '') }}{{ line[2:] }}</li>{% endfor %}</ul>{% endif %}
+
+{% if versions %}<h2>Versions</h2>
+<div class="scroll"><table><thead><tr><th>Version</th><th>Status</th><th>Author</th><th>Decision</th><th>Text</th></tr></thead>
+<tbody>{% for v in versions %}<tr><td>{{ v.version }}</td><td>{{ v.status|words }}</td><td>{{ v.author }}</td>
+<td>{% if v.outcome %}{{ v.outcome|words }} by {{ v.decided_by }}{% if v.reason %}: {{ v.reason }}{% endif %}{% else %}None{% endif %}</td><td>{{ v.body }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+{% endblock %}

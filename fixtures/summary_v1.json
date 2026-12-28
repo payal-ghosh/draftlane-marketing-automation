@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "snapshot_id": "snap_e48558f9dcd0",
+  "simulated": true,
+  "period_start": "2026-05-01",
+  "period_end": "2026-06-29",
+  "campaign_id": "C02",
+  "currency": "INR",
+  "impressions": 178305,
+  "clicks": 8895,
+  "conversions": 527,
+  "spend_inr": "103000.61",
+  "revenue_inr": "296288.78"
+}

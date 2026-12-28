@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% if busy %}<meta http-equiv="refresh" content="2">{% endif %}
+  <title>{% block title %}DraftLane{% endblock %} | DraftLane</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="/static/icon.svg">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <strong>DraftLane</strong>
+  {% if actor %}
+  <nav aria-label="Main">
+    <a href="/ui">Queue</a>
+    {% if 'editor' in actor.roles %}<a href="/ui/new">New brief</a>{% endif %}
+    <a href="/ui/runs">Runs</a>
+    <a href="/ui/outbox">Outbox</a>
+  </nav>
+  <form method="post" action="/ui/logout">{% include "csrf.html" %}<button class="plain">Sign out {{ actor.username }}</button></form>
+  {% endif %}
+</header>
+<main id="main">
+  {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+  {% if problems %}<div class="alert" role="alert"><p>Not saved:</p><ul>{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>{% endif %}
+  {% block main %}{% endblock %}
+</main>
+<footer>Drafts come from a mock provider, not an AI model. Nothing is posted or sent.</footer>
+</body>
+</html>

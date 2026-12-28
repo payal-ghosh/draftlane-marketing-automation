@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Outbox{% endblock %}
+{% block main %}
+<h1>Outbox</h1>
+<p>Approved drafts are saved as files in <code>var/outbox</code> on this computer. Nothing is sent.</p>
+{% if rows %}<div class="scroll"><table><thead><tr><th>File</th><th>Approved</th><th>Saved</th></tr></thead>
+<tbody>{% for r in rows %}<tr><td>{{ r.draft_id }}_v{{ r.version }}.csv</td><td>{{ r.created_at|utc }}</td><td>{% if r.exported_at %}{{ r.exported_at|utc }}{% else %}<span class="tag">Waiting</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+{% if 'operator' in actor.roles and rows|selectattr('exported_at', 'none')|list %}<form method="post" action="/ui/outbox/export" class="row">{% include "csrf.html" %}<button>Try waiting files again</button></form>{% endif %}
+{% else %}<p>Nothing has been approved yet.</p>{% endif %}
+{% endblock %}

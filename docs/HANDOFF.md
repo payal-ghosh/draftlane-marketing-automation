@@ -1,0 +1,15 @@
+# Handoff
+
+**What it is:** a local drafting and review workflow. Python, FastAPI, Pydantic, SQLite. Nothing is deployed.
+
+**Layout:** `run.py` (commands), `src/draftlane/` with `content.py` (input shapes and copy checks), `provider.py` (prompt and mock), `service.py` (runs, review, outbox), `web.py` (API and pages), `auth.py`, `db.py`, `cli.py`, `migrations/`, `templates/`.
+
+**Run and test:** see the README. Local data, `outbox/` and `events.log` are in `var/`.
+
+**Decisions**
+- A draft version is never edited. A change is a new version, and approval applies to one version and hash.
+- An approval and its outbox row are saved together; the file is written afterwards and checked against the stored hash.
+- After a restart, interrupted runs go back in the queue with their attempts still counted.
+- To add a real provider, write a class with `mode`, `model_id` and `generate(prompt, data, timeout)` that raises `ProviderError`.
+
+**Done:** A01 to A10 with the mock provider. **Open:** the list at the end of [REQUIREMENTS.md](REQUIREMENTS.md).

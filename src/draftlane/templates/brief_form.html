@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}New brief{% endblock %}
+{% macro options(values, chosen) %}{% for v in values %}<option value="{{ v }}"{% if v == chosen %} selected{% endif %}>{{ v|words }}</option>{% endfor %}{% endmacro %}
+{% block main %}
+<h1>New brief</h1>
+<form method="post" action="/ui/briefs" class="stack wide">{% include "csrf.html" %}
+  <input type="hidden" name="key" value="{{ key }}">
+  <label>Campaign ID <input name="campaign_id" maxlength="40" value="{{ form.campaign_id }}" required></label>
+  <label>Objective <input name="objective" maxlength="300" value="{{ form.objective }}" required></label>
+  <label>Audience <input name="audience_description" maxlength="500" value="{{ form.audience_description }}" aria-describedby="audience-help" required></label>
+  <small id="audience-help">Describe a group. Do not name people or enter contact details.</small>
+  <div class="row"><label>Channel <select name="channel">{{ options(['instagram', 'email'], form.channel) }}</select></label>
+  <label>Tone <select name="tone">{{ options(['friendly', 'professional', 'playful'], form.tone) }}</select></label></div>
+  <label>Approved facts, one per line <textarea name="approved_facts" rows="5" required>{{ form.approved_facts }}</textarea></label>
+  <label>Prohibited terms, one per line (optional) <textarea name="prohibited_terms" rows="3">{{ form.prohibited_terms }}</textarea></label>
+  <label>Call to action <input name="cta" maxlength="120" value="{{ form.cta }}" required></label>
+  <label>Performance summary, summary_v1 JSON (optional) <textarea name="summary" rows="5" spellcheck="false">{{ form.summary }}</textarea></label>
+  <button>Save and create a draft</button>
+</form>
+{% endblock %}
