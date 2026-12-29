@@ -124,3 +124,5 @@ h3 { font-size: .9rem; font-weight: 600; margin: 1.25rem 0 .3rem; }
   button, nav a { transition: none; }
   button:active { transform: none; }
 }
+.choice { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; }
+.choice button { min-width: 10.5rem; }

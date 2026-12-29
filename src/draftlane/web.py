@@ -3,6 +3,7 @@ import difflib
 import hmac
 import json
 import logging
+import os
 import sqlite3
 import uuid
 from contextlib import asynccontextmanager
@@ -16,26 +17,24 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
-from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import auth, service
 from .db import connect, database_path
+from .hosted import Busy
 from .provider import MockProvider
 from .service import Actor, Refused, note
 
 HERE = Path(__file__).parent
-COOKIE = "draftlane_session"
+COOKIE, VISIT_COOKIE = "draftlane_session", "draftlane_visit"
+ROLES = {"editor": "Write briefs, create and edit drafts", "reviewer": "Approve or reject a version",
+         "operator": "Watch runs and retry failures", "lead": "Edit and review, but never their own work"}
 MAX_REQUEST_BYTES = 64 * 1024
 
 
-def outbox_folder():
-    return database_path().parent / "outbox"
-
-
-def export_quietly(db):
+def export_quietly(db, path):
     """An approval stands even if the file cannot be written; it stays waiting in the outbox."""
     try:
-        service.export_pending(db, outbox_folder())
+        service.export_pending(db, path.parent / "outbox")
     except OSError as exc:
         note("export", "failed", error=type(exc).__name__)
 
@@ -44,20 +43,21 @@ def resume(provider):
     path = database_path()
     waiting = service.recover(path)
     with connect(path) as db:
-        export_quietly(db)
+        export_quietly(db, path)
     for run_id in waiting:
         service.process_run(path, run_id, provider)
 
 
 @asynccontextmanager
 async def lifespan(app):
-    Thread(target=resume, args=(app.state.provider,), daemon=True).start()
+    if app.state.visits is None:
+        Thread(target=resume, args=(app.state.provider,), daemon=True).start()
     yield
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.state.provider = MockProvider()
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+app.state.visits = None  # set only for the public demo: see cli.py
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(HERE / "templates")
 
@@ -74,8 +74,17 @@ templates.env.filters["words"] = lambda text: text.replace("_", " ").capitalize(
 templates.env.filters["utc"] = lambda stamp: stamp[:16].replace("T", " ") + " UTC"
 
 
-def database():
-    with connect(database_path()) as db:
+def current_database(request: Request):
+    if app.state.visits is None:
+        return database_path()
+    path = app.state.visits.path(request.cookies.get(VISIT_COOKIE))
+    if path is None:
+        raise Refused(401, "Choose a demo role first.")
+    return path
+
+
+def database(path=Depends(current_database)):
+    with connect(path) as db:
         yield db
 
 
@@ -110,10 +119,17 @@ def checked_form(request: Request, actor=Depends(signed_in), form=Depends(raw_fo
 @app.middleware("http")
 async def around_request(request: Request, call_next):
     request.state.reference = uuid.uuid4().hex[:12]
+    if request.url.hostname not in ("127.0.0.1", "localhost", os.environ.get("DRAFTLANE_PUBLIC_HOST")):
+        return JSONResponse({"problems": ["Unknown host."]}, 400)
     if request.method == "POST":
         length = request.headers.get("content-length", "")
         if not length.isdigit() or int(length) > MAX_REQUEST_BYTES:
             return JSONResponse({"problems": ["The request is too large."]}, 413)
+        try:
+            if app.state.visits:
+                app.state.visits.check_change(request.cookies.get(VISIT_COOKIE))
+        except Busy:
+            return busy(request, None)
     response = await call_next(request)
     if request.method == "POST":
         actor = getattr(request.state, "actor", None)
@@ -128,12 +144,13 @@ async def around_request(request: Request, call_next):
 
 
 def render(request, name, status=200, **context):
-    context.update(actor=getattr(request.state, "actor", None), csrf=getattr(request.state, "csrf", ""))
+    context.update(actor=getattr(request.state, "actor", None), csrf=getattr(request.state, "csrf", ""),
+                   roles=ROLES if app.state.visits else None)
     return templates.TemplateResponse(request, name, context, status_code=status)
 
 
 def is_page(request):
-    return request.url.path == "/login" or request.url.path.startswith("/ui")
+    return request.url.path in ("/login", "/try") or request.url.path.startswith("/ui")
 
 
 @app.exception_handler(Refused)
@@ -154,6 +171,18 @@ def malformed(request, exc):
 def storage_failed(request, exc):
     note("storage", "failed", error=type(exc).__name__, correlation_id=request.state.reference)
     return refused(request, Refused(503, "Storage is not responding. Nothing was changed. Try again in a moment.",
+                                    f"Reference: {request.state.reference}"))
+
+
+@app.exception_handler(Busy)
+def busy(request, exc):
+    return refused(request, Refused(429, "The demo is busy. Wait a minute, then try again."))
+
+
+@app.exception_handler(Exception)
+def unexpected(request, exc):
+    note("request", "failed", error=type(exc).__name__, correlation_id=request.state.reference)
+    return refused(request, Refused(500, "Something went wrong and nothing was changed.",
                                     f"Reference: {request.state.reference}"))
 
 
@@ -186,10 +215,10 @@ def create_brief(data: dict, idempotency_key: str = Header(""), actor=Depends(ap
 
 @app.post("/briefs/{brief_id}/generate", status_code=202)
 def generate(brief_id: str, tasks: BackgroundTasks, idempotency_key: str = Header(""),
-             actor=Depends(api_writer), db=Depends(database)):
+             actor=Depends(api_writer), db=Depends(database), path=Depends(current_database)):
     run_id, created = service.request_run(db, actor, brief_id, idempotency_key, app.state.provider)
     if created:
-        tasks.add_task(service.process_run, database_path(), run_id, app.state.provider)
+        tasks.add_task(service.process_run, path, run_id, app.state.provider)
     return {"run_id": run_id}
 
 
@@ -199,9 +228,10 @@ def show_run(run_id: str, actor=Depends(signed_in), db=Depends(database)):
 
 
 @app.post("/runs/{run_id}/retry", status_code=202)
-def retry(run_id: str, tasks: BackgroundTasks, actor=Depends(api_writer), db=Depends(database)):
+def retry(run_id: str, tasks: BackgroundTasks, actor=Depends(api_writer), db=Depends(database),
+          path=Depends(current_database)):
     new = service.retry_run(db, actor, run_id, app.state.provider)
-    tasks.add_task(service.process_run, database_path(), new, app.state.provider)
+    tasks.add_task(service.process_run, path, new, app.state.provider)
     return {"run_id": new}
 
 
@@ -217,9 +247,10 @@ def edit(draft_id: str, change: Edit, actor=Depends(api_writer), db=Depends(data
 
 
 @app.post("/drafts/{draft_id}/review")
-def review(draft_id: str, decision: Review, actor=Depends(api_writer), db=Depends(database)):
+def review(draft_id: str, decision: Review, actor=Depends(api_writer), db=Depends(database),
+           path=Depends(current_database)):
     service.review(db, actor, draft_id, **decision.model_dump())
-    export_quietly(db)
+    export_quietly(db, path)
     return {"status": service.latest_draft(db, draft_id)["status"]}
 
 
@@ -246,12 +277,36 @@ def login_page(request: Request):
 
 @app.post("/login")
 def login(request: Request, form=Depends(raw_form), db=Depends(database)):
+    if app.state.visits:
+        raise Refused(404, "The public demo has no passwords. Choose a role instead.")
     token = auth.sign_in(db, form.get("username", ""), form.get("password", ""))
     if not token:
         return render(request, "login.html", 401, error="The username or password is wrong.")
+    return start_session(token)
+
+
+def start_session(token, visit=None):
     response = redirect("/ui")
-    response.set_cookie(COOKIE, token, httponly=True, samesite="strict", max_age=auth.SESSION_HOURS * 3600)
+    options = {"httponly": True, "samesite": "strict", "secure": bool(app.state.visits),
+               "max_age": auth.SESSION_HOURS * 3600}
+    response.set_cookie(COOKIE, token, **options)
+    if visit:
+        response.set_cookie(VISIT_COOKIE, visit, **options)
     return response
+
+
+@app.post("/try")
+def try_role(request: Request, form=Depends(raw_form)):
+    """Public demo only: open the chosen role on the visitor's own copy of the data."""
+    visits = app.state.visits
+    if not visits or form.get("role") not in ROLES:
+        raise Refused(404, "That demo role does not exist.")
+    visit = request.cookies.get(VISIT_COOKIE)
+    if form.get("fresh") or not visits.path(visit):
+        visit = visits.start()
+    with connect(visits.path(visit)) as db:
+        user = db.execute("SELECT id FROM users WHERE username = ?", (form["role"],)).fetchone()
+        return start_session(auth.open_session(db, user["id"]), visit)
 
 
 @app.post("/ui/logout")
@@ -287,7 +342,7 @@ def _lines(value):
 
 @app.post("/ui/briefs")
 def submit_brief(request: Request, tasks: BackgroundTasks, form=Depends(checked_form), actor=Depends(signed_in),
-                 db=Depends(database)):
+                 db=Depends(database), path=Depends(current_database)):
     try:
         try:
             summary = json.loads(form["summary"]) if form.get("summary", "").strip() else None
@@ -300,7 +355,7 @@ def submit_brief(request: Request, tasks: BackgroundTasks, form=Depends(checked_
         brief_id, _ = service.create_brief(db, actor, data, form.get("key"))
     except Refused as exc:
         return render(request, "brief_form.html", exc.status, form=form, key=uuid.uuid4().hex, problems=exc.problems)
-    generate(brief_id, tasks, f"first-{brief_id}", actor, db)
+    generate(brief_id, tasks, f"first-{brief_id}", actor, db, path)
     return redirect(f"/ui/briefs/{brief_id}")
 
 
@@ -329,12 +384,13 @@ def show_brief(request: Request, brief_id: str, actor=Depends(signed_in), db=Dep
 
 @app.post("/ui/briefs/{brief_id}/{action}")
 def change_brief(request: Request, brief_id: str, action: str, tasks: BackgroundTasks,
-                       form=Depends(checked_form), actor=Depends(signed_in), db=Depends(database)):
+                 form=Depends(checked_form), actor=Depends(signed_in), db=Depends(database),
+                 path=Depends(current_database)):
     version = int(form["version"]) if form.get("version", "").isdigit() else 0
     draft_id = "draft_" + brief_id.removeprefix("brief_")
     try:
         if action == "generate":
-            generate(brief_id, tasks, form.get("key", ""), actor, db)
+            generate(brief_id, tasks, form.get("key", ""), actor, db, path)
         elif action == "edit":
             facts = [name.removeprefix("fact_") for name in form if name.startswith("fact_")]
             service.edit_draft(db, actor, draft_id, version, {
@@ -343,7 +399,7 @@ def change_brief(request: Request, brief_id: str, action: str, tasks: Background
         elif action == "review":
             service.review(db, actor, draft_id, version, form.get("content_hash"), form.get("outcome"),
                            form.get("reason"), form.get("meaning_verified") == "yes")
-            export_quietly(db)
+            export_quietly(db, path)
         else:
             raise Refused(404, "That action does not exist.")
     except Refused as exc:
@@ -370,8 +426,8 @@ def runs_page(request: Request, actor=Depends(signed_in), db=Depends(database)):
 
 @app.post("/ui/runs/{run_id}/retry")
 def retry_page(run_id: str, tasks: BackgroundTasks, form=Depends(checked_form), actor=Depends(signed_in),
-               db=Depends(database)):
-    retry(run_id, tasks, actor, db)
+               db=Depends(database), path=Depends(current_database)):
+    retry(run_id, tasks, actor, db, path)
     return redirect("/ui/runs")
 
 
@@ -381,9 +437,10 @@ def outbox_page(request: Request, actor=Depends(signed_in), db=Depends(database)
 
 
 @app.post("/ui/outbox/export")
-def export_page(form=Depends(checked_form), actor=Depends(signed_in), db=Depends(database)):
+def export_page(form=Depends(checked_form), actor=Depends(signed_in), db=Depends(database),
+                path=Depends(current_database)):
     service.require(actor, "operator")
-    export_quietly(db)
+    export_quietly(db, path)
     return redirect("/ui/outbox")
 
 

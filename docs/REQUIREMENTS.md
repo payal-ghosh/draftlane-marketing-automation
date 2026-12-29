@@ -15,7 +15,7 @@ Tests are in `tests/`; the ID is part of each test name.
 | A09 | Three attempts, waits, operator retry | `test_A09_*`, with mock failures |
 | A10 | Run log, provider label, no network, clean log | `test_A10_*`, Runs page |
 | C01 | Repeatable demo | `test_C01_*`; clean install **not verified** |
-| C02 | Localhost, sign-in, roles, CSRF | `test_C02_*` |
+| C02 | Localhost, sign-in, roles, CSRF | `test_C02_*`; public version: `tests/test_hosted.py` |
 | C03 | Input limits | `test_A01_*`; requests over 64 KB are refused. No CSV import |
 | C04 | UTC times, exact money, formula-safe text | `test_C04_*`, `test_A05_*` |
 | C05 | 360 and 1366 px; brief and approval by keyboard | `docs/screenshots/`, scripted browser run. No screen-reader test |

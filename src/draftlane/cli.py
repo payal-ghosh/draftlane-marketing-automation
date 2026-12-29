@@ -9,6 +9,7 @@ import uvicorn
 
 from . import auth, service
 from .db import ROOT, connect, database_path, migrate
+from .hosted import Visits
 from .provider import MockProvider, http_error
 from .service import Actor
 
@@ -45,6 +46,21 @@ def status_code(text):
     return code
 
 
+def host(public_name):
+    """Serve the public demo. Each visitor gets a copy of one freshly seeded database."""
+    from . import web
+    os.environ["DRAFTLANE_PUBLIC_HOST"] = public_name
+    folder = ROOT / "var" / "hosted"
+    template = folder / "template.db"
+    reset(template)
+    migrate(template)
+    seed(template, secrets.token_urlsafe(32))  # nobody is told this password, and sign-in with one is off
+    web.app.state.visits = Visits(folder / "visits", template)
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")
+    uvicorn.run(web.app, host="0.0.0.0", port=int(os.environ.get("PORT", "10000")), access_log=False,
+                log_level="warning", server_header=False)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="run.py", description="DraftLane local drafting and review")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -54,8 +70,15 @@ def main(argv=None):
     serve.add_argument("--port", type=int, default=8604)
     serve.add_argument("--fail", type=status_code, nargs="*", default=[], metavar="STATUS",
                        help="make the mock provider fail first, for example --fail 503 503")
+    public = commands.add_parser("host", help="serve the public demo, with a private copy of the data per visitor")
+    public.add_argument("--name", default=os.environ.get("RENDER_EXTERNAL_HOSTNAME"), help="public host name")
     args = parser.parse_args(argv)
     path = database_path()
+    if args.command == "host":
+        if not args.name:
+            parser.error("host needs --name, the public host name")
+        host(args.name)
+        return 0
     if args.command == "migrate":
         print("Applied:", ", ".join(migrate(path)) or "nothing, already up to date")
     elif args.command == "demo":

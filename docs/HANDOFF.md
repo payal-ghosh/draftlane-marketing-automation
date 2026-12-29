@@ -14,6 +14,10 @@
 - After a restart, interrupted runs go back in the queue with their attempts still counted.
 - To add a real provider, write a class with `mode`, `model_id` and `generate(prompt, data, timeout)` that raises `ProviderError`.
 
+**Public version:** `run.py host` seeds a template database and sets `app.state.visits` (`hosted.py`), which gives each visitor a copy. It is `None` locally. The limits are constants in `hosted.py`; they count in memory, so run one process only.
+
+**Demo page:** `docs/index.html`, `demo.mp4` and `demo.jpg`. It stands alone and belongs to this project only. GitHub Pages can serve it from the `docs` folder of `work/initial-build`; after that, every push to the branch updates it.
+
 **Done:** A01 to A10 with the mock provider. **Open:** the list at the end of [REQUIREMENTS.md](REQUIREMENTS.md).
 
 **Latest interface checks:** [Desktop, phone and dark mode](UI_VERIFICATION.md), with updated screenshots.

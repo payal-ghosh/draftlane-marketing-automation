@@ -24,7 +24,7 @@ class WebTests(unittest.TestCase):
         migrate(self.path)
         seed(self.path, "test-only")
         for patcher in (patch.dict(os.environ, {"DRAFTLANE_DB": str(self.path)}),
-                        patch.object(app.state, "provider", MockProvider(), create=True)):
+                        patch.object(app.state, "provider", MockProvider())):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.brief_id, self.draft_id = (self.value(f"SELECT {c} FROM drafts") for c in ("brief_id", "id"))

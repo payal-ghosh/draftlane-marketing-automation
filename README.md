@@ -1,6 +1,6 @@
 # DraftLane
 
-[Watch the recorded demo](https://payal-ghosh.github.io/project-demos/#draftlane)
+[Watch the DraftLane demo](https://payal-ghosh.github.io/draftlane-marketing-automation/)
 
 DraftLane turns a campaign brief into draft copy that a second person must approve. It keeps every version, checks numbers and banned terms against the brief, and saves approved copy as a local file. It never posts or sends anything.
 
@@ -85,10 +85,16 @@ python -m tests.evaluate
 
 [docs/EVALUATION.md](docs/EVALUATION.md) shows 15 briefs run through the workflow. [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) links each requirement to its test and lists what is unverified.
 
+## Host a public demo
+
+`python run.py host --name demo.example.com` runs a version meant for strangers. Visitors choose a role instead of typing a password. Each one gets a separate copy of the made-up data, deleted after an hour away. Cookies need HTTPS, and there are limits on visitors, changes and stored data.
+
+`render.yaml` sets this up on Render's free plan, where the app sleeps after 15 minutes without visitors. It has been tested on this project's own computer, not yet on Render.
+
 ## Limitations
 
 - Mock copy is repetitive by design and is not a sample of model quality.
 - A false statement without numbers or banned words passes the checks. Only the reviewer can catch it.
-- SQLite and one server process, for one computer. Sign-in has no rate limit and cookies travel over plain HTTP.
+- SQLite and one server process. `serve` has no sign-in rate limit and sends cookies over plain HTTP, so keep it on one computer; use `host` for a public demo.
 
 **Latest interface checks:** [Desktop, phone and dark mode](docs/UI_VERIFICATION.md), with updated screenshots.
