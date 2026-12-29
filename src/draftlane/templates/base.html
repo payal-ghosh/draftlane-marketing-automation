@@ -11,7 +11,7 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
-  <strong>DraftLane</strong>
+  <div class="brand"><img src="/static/icon.svg" width="28" height="28" alt=""><strong>DraftLane</strong><span>Campaign workspace</span></div>
   {% if actor %}
   <nav aria-label="Main">
     <a href="/ui"{% if request.url.path == '/ui' %} aria-current="page"{% endif %}>Queue</a>

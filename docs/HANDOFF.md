@@ -15,3 +15,5 @@
 - To add a real provider, write a class with `mode`, `model_id` and `generate(prompt, data, timeout)` that raises `ProviderError`.
 
 **Done:** A01 to A10 with the mock provider. **Open:** the list at the end of [REQUIREMENTS.md](REQUIREMENTS.md).
+
+**Latest interface checks:** [Desktop, phone and dark mode](UI_VERIFICATION.md), with updated screenshots.

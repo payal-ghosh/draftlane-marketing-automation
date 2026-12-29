@@ -88,3 +88,5 @@ python -m tests.evaluate
 - Mock copy is repetitive by design and is not a sample of model quality.
 - A false statement without numbers or banned words passes the checks. Only the reviewer can catch it.
 - SQLite and one server process, for one computer. Sign-in has no rate limit and cookies travel over plain HTTP.
+
+**Latest interface checks:** [Desktop, phone and dark mode](docs/UI_VERIFICATION.md), with updated screenshots.

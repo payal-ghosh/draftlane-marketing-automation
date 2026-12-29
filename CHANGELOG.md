@@ -5,3 +5,4 @@
 - Mock drafting with retries, content checks, immutable versions and separate review.
 - Local outbox that recovers after a crash, a JSON API and review pages.
 - Light and dark styling modelled on ReUI.
+- Refined responsive ReUI-inspired layouts and verified desktop, phone, dark mode and core workflows.

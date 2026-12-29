@@ -3,6 +3,12 @@
 {% block title %}Queue{% endblock %}
 {% block main %}
 <h1>Queue</h1>
+<p class="quiet">Follow each brief from its first draft to an approved file.</p>
+<div class="summary-grid" aria-label="Queue overview">
+  <dl><dt>Briefs</dt><dd>{{ rows|length }}</dd></dl>
+  <dl><dt>Awaiting review</dt><dd>{{ rows|selectattr('status', 'equalto', 'pending_review')|list|length }}</dd></dl>
+  <dl><dt>Failed runs</dt><dd>{{ rows|selectattr('run_state', 'equalto', 'failed')|list|length }}</dd></dl>
+</div>
 {% if rows %}<div class="scroll"><table>
 <thead><tr><th>Campaign</th><th>Channel</th><th>Status</th><th>Version</th><th>Age</th><th>Author</th><th></th></tr></thead>
 <tbody>{% for r in rows %}<tr><td>{{ r.campaign_id }}</td><td>{{ r.channel|words }}</td>
