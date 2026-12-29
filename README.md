@@ -1,5 +1,7 @@
 # DraftLane
 
+[Watch the recorded demo](https://payal-ghosh.github.io/project-demos/#draftlane)
+
 DraftLane turns a campaign brief into draft copy that a second person must approve. It keeps every version, checks numbers and banned terms against the brief, and saves approved copy as a local file. It never posts or sends anything.
 
 **Status:** working local prototype. Drafts come from a **mock provider** that rearranges the approved facts; no AI model is connected, so this is not yet AI-assisted writing. The n8n workflow in the original specification has not been built.
