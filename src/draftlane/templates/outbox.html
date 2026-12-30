@@ -2,9 +2,8 @@
 {% block title %}Outbox{% endblock %}
 {% block main %}
 <h1>Outbox</h1>
-<p>{% if roles %}Approved drafts are saved as files with your temporary demo data.{% else %}Approved drafts are saved as files in <code>var/outbox</code> on this computer.{% endif %} Nothing is sent.</p>
-{% if rows %}<div class="scroll"><table><thead><tr><th>File</th><th>Approved</th><th>Saved</th></tr></thead>
-<tbody>{% for r in rows %}<tr><td>{{ r.draft_id }}_v{{ r.version }}.csv</td><td>{{ r.created_at|utc }}</td><td>{% if r.exported_at %}{{ r.exported_at|utc }}{% else %}<span class="badge warning">Waiting</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
-{% if 'operator' in actor.roles and rows|selectattr('exported_at', 'none')|list %}<form method="post" action="/ui/outbox/export" class="row">{% include "csrf.html" %}<button>Try waiting files again</button></form>{% endif %}
+<p>Each approved draft is saved as a file that you can download. Nothing is sent.</p>
+{% if rows %}<div class="scroll"><table><thead><tr><th>File</th><th>Approved</th></tr></thead>
+<tbody>{% for r in rows %}<tr><td><a href="/outbox/{{ r.draft_id }}/{{ r.version }}.csv">{{ r.draft_id }}_v{{ r.version }}.csv</a></td><td>{{ r.created_at|utc }}</td></tr>{% endfor %}</tbody></table></div>
 {% else %}<p>Nothing has been approved yet.</p>{% endif %}
 {% endblock %}

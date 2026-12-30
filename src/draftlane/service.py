@@ -1,20 +1,18 @@
-"""Briefs, runs, review and the local outbox."""
+"""Briefs, runs, review and the outbox."""
 import csv
 import hashlib
 import io
 import json
 import logging
-import os
-import sqlite3
 import time
 import uuid
 from dataclasses import dataclass
-from pathlib import Path
 
+from psycopg import errors
 from pydantic import ValidationError
 
 from .content import Brief, Copy, check_copy, parse_copy, performance_note, problems_from
-from .db import connect, transaction, utc_now
+from .db import utc_now
 from .provider import PROMPT, PROMPT_VERSION, ProviderError
 
 MAX_ATTEMPTS = 3
@@ -56,7 +54,7 @@ def _new_id(prefix):
 
 
 def _find(db, table, identity):
-    row = db.execute(f"SELECT * FROM {table} WHERE id = ?", (identity,)).fetchone()
+    row = db.execute(f"SELECT * FROM {table} WHERE id = %s", (identity,)).fetchone()
     if row is None:
         raise Refused(404, "That record does not exist.")
     return row
@@ -66,18 +64,18 @@ def _once(db, actor, key, payload, create):
     """Run `create` the first time a key is used; afterwards return the same ID."""
     if not key or len(key) > 100:
         raise Refused(422, "An idempotency key of 1 to 100 characters is required.")
-    earlier = db.execute("SELECT * FROM requests WHERE actor = ? AND request_key = ?", (actor.username, key)).fetchone()
+    earlier = db.execute("SELECT * FROM requests WHERE actor = %s AND request_key = %s", (actor.username, key)).fetchone()
     if earlier:
         if earlier["payload_hash"] != _hash(payload):
             raise Refused(409, "This key was already used for a different request.")
         return earlier["result_id"], False
     identity = create()
-    db.execute("INSERT INTO requests VALUES (?,?,?,?)", (actor.username, key, _hash(payload), identity))
+    db.execute("INSERT INTO requests VALUES (%s,%s,%s,%s)", (actor.username, key, _hash(payload), identity))
     return identity, True
 
 
 def load_brief(db, brief_id):
-    return Brief.model_validate_json(_find(db, "briefs", brief_id)["content"])
+    return Brief.model_validate(_find(db, "briefs", brief_id)["content"])
 
 
 def create_brief(db, actor, data, key):
@@ -89,10 +87,10 @@ def create_brief(db, actor, data, key):
 
     def create():
         identity = _new_id("brief")
-        db.execute("INSERT INTO briefs VALUES (?,?,?,?)", (identity, brief.model_dump_json(), actor.username, utc_now()))
+        db.execute("INSERT INTO briefs VALUES (%s,%s,%s,%s)", (identity, brief.model_dump_json(), actor.username, utc_now()))
         return identity
 
-    with transaction(db):
+    with db.transaction():
         return _once(db, actor, key, ["brief", brief.model_dump(mode="json")], create)
 
 
@@ -101,9 +99,9 @@ def create_brief(db, actor, data, key):
 def _queue(db, brief_id, requester, provider):
     identity = _new_id("run")
     try:
-        db.execute("INSERT INTO runs (id, brief_id, requester, provider_mode, created_at) VALUES (?,?,?,?,?)",
+        db.execute("INSERT INTO runs (id, brief_id, requester, provider_mode, created_at) VALUES (%s,%s,%s,%s,%s)",
                    (identity, brief_id, requester, provider.mode, utc_now()))
-    except sqlite3.IntegrityError:
+    except errors.UniqueViolation:
         raise Refused(409, "A draft is already being generated for this brief.") from None
     return identity
 
@@ -111,7 +109,7 @@ def _queue(db, brief_id, requester, provider):
 def request_run(db, actor, brief_id, key, provider):
     """Queue a run. Returns (run id, created)."""
     require(actor, "editor")
-    with transaction(db):
+    with db.transaction():
         _find(db, "briefs", brief_id)
         return _once(db, actor, key, ["generate", brief_id], lambda: _queue(db, brief_id, actor.username, provider))
 
@@ -119,9 +117,9 @@ def request_run(db, actor, brief_id, key, provider):
 def retry_run(db, actor, run_id, provider):
     """An operator starts a fresh run after a temporary failure. The failed one stays in the log."""
     require(actor, "operator")
-    with transaction(db):
+    with db.transaction():
         run = _find(db, "runs", run_id)
-        latest = db.execute("SELECT id FROM runs WHERE brief_id = ? ORDER BY rowid DESC", (run["brief_id"],)).fetchone()
+        latest = db.execute("SELECT id FROM runs WHERE brief_id = %s ORDER BY seq DESC", (run["brief_id"],)).fetchone()
         if run["state"] != "failed" or not run["error_code"].startswith(TRANSIENT) or latest["id"] != run_id:
             raise Refused(409, "Only the latest run can be retried, and only after a temporary failure.")
         return _queue(db, run["brief_id"], run["requester"], provider)
@@ -129,12 +127,12 @@ def retry_run(db, actor, run_id, provider):
 
 def _ask(db, run, brief, provider, sleep):
     """Call the provider, at most three times in total, waiting only for temporary failures."""
-    version = db.execute("SELECT COALESCE(MAX(version), 0) + 1 FROM drafts WHERE brief_id = ?",
-                         (run["brief_id"],)).fetchone()[0]
+    version = db.execute("SELECT COALESCE(MAX(version), 0) + 1 AS next FROM drafts WHERE brief_id = %s",
+                         (run["brief_id"],)).fetchone()["next"]
     data = json.dumps({**brief.model_dump(mode="json", exclude={"summary"}), "approved_facts": brief.facts,
                        "version": version}, ensure_ascii=False)
     for attempt in range(run["attempt"] + 1, MAX_ATTEMPTS + 1):
-        db.execute("UPDATE runs SET attempt = ? WHERE id = ?", (attempt, run["id"]))
+        db.execute("UPDATE runs SET attempt = %s WHERE id = %s", (attempt, run["id"]))
         try:
             return provider.generate(PROMPT, data, TIMEOUT_SECONDS)
         except ProviderError as exc:
@@ -145,58 +143,56 @@ def _ask(db, run, brief, provider, sleep):
     raise ProviderError("interrupted", True)
 
 
-def process_run(path, run_id, provider, sleep=time.sleep):
+def process_run(db, run_id, provider, sleep=time.sleep):
     """Do the queued work. Every outcome is written to the run; nothing is raised to the caller."""
-    with connect(path) as db:
-        claimed = db.execute("UPDATE runs SET state = 'generating', started_at = COALESCE(started_at, ?)"
-                             " WHERE id = ? AND state = 'queued'", (utc_now(), run_id)).rowcount
-        if not claimed:
-            return
-        run = _find(db, "runs", run_id)
+    claimed = db.execute("UPDATE runs SET state = 'generating', started_at = COALESCE(started_at, %s)"
+                         " WHERE id = %s AND state = 'queued'", (utc_now(), run_id)).rowcount
+    if not claimed:
+        return
+    run = _find(db, "runs", run_id)
+    try:
+        brief = load_brief(db, run["brief_id"])
         try:
-            brief = load_brief(db, run["brief_id"])
-            try:
-                copy = parse_copy(_ask(db, run, brief, provider, sleep))
-            except ValueError:
-                raise ProviderError("invalid_reply", False) from None
-            if check_copy(brief, copy):
-                raise ProviderError("failed_checks", False)
-            with transaction(db):
-                _save_version(db, run["brief_id"], brief, copy, run["requester"], "generated",
-                              provider.mode, provider.model_id, PROMPT_VERSION)
-                db.execute("UPDATE runs SET state = 'completed', finished_at = ? WHERE id = ?", (utc_now(), run_id))
-            note("run", "completed", run_id=run_id)
-        except Exception as exc:
-            code = exc.code if isinstance(exc, ProviderError) else "internal_error"
-            db.execute("UPDATE runs SET state = 'failed', error_code = ?, finished_at = ? WHERE id = ?",
-                       (code, utc_now(), run_id))
-            note("run", "failed", run_id=run_id, error=code, type=type(exc).__name__)
+            copy = parse_copy(_ask(db, run, brief, provider, sleep))
+        except ValueError:
+            raise ProviderError("invalid_reply", False) from None
+        if check_copy(brief, copy):
+            raise ProviderError("failed_checks", False)
+        with db.transaction():
+            _save_version(db, run["brief_id"], brief, copy, run["requester"], "generated",
+                          provider.mode, provider.model_id, PROMPT_VERSION)
+            db.execute("UPDATE runs SET state = 'completed', finished_at = %s WHERE id = %s", (utc_now(), run_id))
+        note("run", "completed", run_id=run_id)
+    except Exception as exc:
+        code = exc.code if isinstance(exc, ProviderError) else "internal_error"
+        db.execute("UPDATE runs SET state = 'failed', error_code = %s, finished_at = %s WHERE id = %s",
+                   (code, utc_now(), run_id))
+        note("run", "failed", run_id=run_id, error=code, type=type(exc).__name__)
 
 
 def _save_version(db, brief_id, brief, copy, author, origin, mode, model_id, prompt_version):
     draft_id = "draft_" + brief_id.removeprefix("brief_")
     performance = performance_note(brief)
-    version = db.execute("SELECT COALESCE(MAX(version), 0) + 1 FROM drafts WHERE id = ?", (draft_id,)).fetchone()[0]
-    db.execute("UPDATE drafts SET status = 'superseded' WHERE id = ? AND status = 'pending_review'", (draft_id,))
+    version = db.execute("SELECT COALESCE(MAX(version), 0) + 1 AS next FROM drafts WHERE id = %s", (draft_id,)).fetchone()["next"]
+    db.execute("UPDATE drafts SET status = 'superseded' WHERE id = %s AND status = 'pending_review'", (draft_id,))
     db.execute("INSERT INTO drafts (id, brief_id, version, subject, body, fact_ids, performance_note, content_hash,"
-               " author, origin, provider_mode, model_id, prompt_version, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+               " author, origin, provider_mode, model_id, prompt_version, created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                (draft_id, brief_id, version, copy.subject, copy.body, json.dumps(copy.fact_ids), performance,
                 _hash([copy.subject, copy.body, copy.fact_ids, performance]), author, origin, mode, model_id,
                 prompt_version, utc_now()))
     return version
 
 
-def recover(path):
+def recover(db):
     """After a restart, return interrupted runs to the queue with their attempts still counted."""
-    with connect(path) as db:
-        db.execute("UPDATE runs SET state = 'queued' WHERE state = 'generating'")
-        return [r["id"] for r in db.execute("SELECT id FROM runs WHERE state = 'queued' ORDER BY rowid")]
+    db.execute("UPDATE runs SET state = 'queued' WHERE state = 'generating'")
+    return [r["id"] for r in db.execute("SELECT id FROM runs WHERE state = 'queued' ORDER BY seq")]
 
 
 # Editing and review
 
 def latest_draft(db, draft_id):
-    row = db.execute("SELECT * FROM drafts WHERE id = ? ORDER BY version DESC LIMIT 1", (draft_id,)).fetchone()
+    row = db.execute("SELECT * FROM drafts WHERE id = %s ORDER BY version DESC LIMIT 1", (draft_id,)).fetchone()
     if row is None:
         raise Refused(404, "That draft does not exist.")
     return row
@@ -209,7 +205,7 @@ def edit_draft(db, actor, draft_id, version, data):
         copy = Copy.model_validate(data)
     except ValidationError as exc:
         raise Refused(422, *problems_from(exc)) from None
-    with transaction(db):
+    with db.transaction():
         current = latest_draft(db, draft_id)
         if current["version"] != version:
             raise Refused(409, "A newer version exists. Review it before editing.")
@@ -233,19 +229,19 @@ def review(db, actor, draft_id, version, content_hash, outcome, reason=None, mea
         raise Refused(422, "Keep the reason under 500 characters.")
     if outcome == "approved" and not meaning_verified:
         raise Refused(422, "Confirm that you checked the meaning against the facts.")
-    with transaction(db):
+    with db.transaction():
         draft = latest_draft(db, draft_id)
         if (draft["version"], draft["content_hash"], draft["status"]) != (version, content_hash, "pending_review"):
             raise Refused(409, "This draft has changed or was already decided. Review the latest version.")
         if actor.username in (draft["author"], _find(db, "briefs", draft["brief_id"])["author"]):
             raise Refused(403, "Someone other than the author must review this draft.")
-        db.execute("INSERT INTO decisions VALUES (?,?,?,?,?,?,?)",
+        db.execute("INSERT INTO decisions VALUES (%s,%s,%s,%s,%s,%s,%s)",
                    (draft_id, version, content_hash, actor.username, outcome, reason, utc_now()))
-        db.execute("UPDATE drafts SET status = ? WHERE id = ? AND version = ?", (outcome, draft_id, version))
+        db.execute("UPDATE drafts SET status = %s WHERE id = %s AND version = %s", (outcome, draft_id, version))
         if outcome == "approved":
             output = _artifact(db, draft_id, version)
-            db.execute("INSERT INTO outbox (draft_id, version, output_hash, created_at) VALUES (?,?,?,?)",
-                       (draft_id, version, hashlib.sha256(output).hexdigest(), utc_now()))
+            db.execute("INSERT INTO outbox (draft_id, version, file, output_hash, created_at) VALUES (%s,%s,%s,%s,%s)",
+                       (draft_id, version, output, hashlib.sha256(output).hexdigest(), utc_now()))
     note("review", outcome, draft_id=draft_id, version=version, actor=actor.username)
 
 
@@ -259,8 +255,8 @@ def safe_text(value):
 def _artifact(db, draft_id, version):
     row = db.execute("SELECT d.*, b.content, v.actor, v.at FROM drafts d JOIN briefs b ON b.id = d.brief_id"
                      " JOIN decisions v ON v.draft_id = d.id AND v.version = d.version"
-                     " WHERE d.id = ? AND d.version = ?", (draft_id, version)).fetchone()
-    brief = json.loads(row["content"])
+                     " WHERE d.id = %s AND d.version = %s", (draft_id, version)).fetchone()
+    brief = row["content"]
     record = {"draft_id": draft_id, "version": str(version), "campaign_id": brief["campaign_id"],
               "channel": brief["channel"], "subject": row["subject"], "body": row["body"],
               "performance_note": row["performance_note"], "content_hash": row["content_hash"],
@@ -272,21 +268,13 @@ def _artifact(db, draft_id, version):
     return out.getvalue().encode("utf-8-sig")
 
 
-def export_pending(db, folder):
-    """Write one file for each approved version. Safe to repeat after a crash at any point."""
-    folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    for row in db.execute("SELECT * FROM outbox WHERE exported_at IS NULL").fetchall():
-        target = folder / f"{row['draft_id']}_v{row['version']}.csv"
-        if not target.exists():
-            temporary = target.with_suffix(f".{uuid.uuid4().hex}.tmp")
-            temporary.write_bytes(_artifact(db, row["draft_id"], row["version"]))
-            os.replace(temporary, target)
-        if hashlib.sha256(target.read_bytes()).hexdigest() != row["output_hash"]:
-            note("export", "hash_mismatch", draft_id=row["draft_id"], version=row["version"])
-            continue  # never overwrite a file somebody may have changed; the operator sees it as waiting
-        with transaction(db):
-            key = (row["draft_id"], row["version"])
-            db.execute("UPDATE outbox SET exported_at = ? WHERE draft_id = ? AND version = ?", (utc_now(), *key))
-            db.execute("UPDATE drafts SET status = 'exported' WHERE id = ? AND version = ?", key)
-        note("export", "ok", draft_id=row["draft_id"], version=row["version"])
+def outbox(db):
+    return db.execute("SELECT draft_id, version, output_hash, created_at FROM outbox ORDER BY seq DESC").fetchall()
+
+
+def approved_file(db, draft_id, version):
+    """The CSV saved with the approval, byte for byte."""
+    row = db.execute("SELECT file FROM outbox WHERE draft_id = %s AND version = %s", (draft_id, version)).fetchone()
+    if row is None:
+        raise Refused(404, "That file does not exist.")
+    return row["file"]

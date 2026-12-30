@@ -8,7 +8,7 @@ class EvaluationTests(unittest.TestCase):
         rows = evaluate()
         for row in rows:
             self.assertEqual(row["result"], row["expected"], row["name"])
-            self.assertEqual(row["files"], int(row["result"] == "exported"), row["name"])
+            self.assertEqual(row["files"], int(row["result"] == "approved"), row["name"])
             self.assertEqual(row["unapproved"], 0)
         self.assertEqual((ROOT / "docs/EVALUATION.md").read_text(encoding="utf-8"), as_markdown(rows))
 
