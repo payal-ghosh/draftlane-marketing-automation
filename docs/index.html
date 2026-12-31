@@ -3,42 +3,81 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DraftLane demo: marketing draft review</title>
+<title>DraftLane: marketing draft review</title>
 <meta name="description" content="Turns a campaign brief into draft copy that a second person must approve before it is saved.">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Courier+Prime:wght@400;700&amp;family=Overpass:wght@400;600;700;800;900&amp;family=Permanent+Marker&amp;display=swap">
 <style>
-  :root { color-scheme: light dark; --background: #fff; --foreground: #0a0a0a; --muted: #f5f5f5; --quiet: #636363; --border: #e5e5e5; --ring: #2563eb; }
-  @media (prefers-color-scheme: dark) { :root { --background: #0a0a0a; --foreground: #fafafa; --muted: #1c1c1c; --quiet: #a3a3a3; --border: #2b2b2b; --ring: #60a5fa; } }
-  * { box-sizing: border-box; }
-  body { margin: 0 auto; max-width: 66rem; padding: 2.5rem 1.25rem; font: 16px/1.6 Inter, "Segoe UI", system-ui, sans-serif; color: var(--foreground); background: var(--background); }
-  h1 { font-size: 2rem; font-weight: 600; line-height: 1.2; letter-spacing: -.03em; margin: 0 0 .75rem; }
-  p { max-width: 42rem; margin: .4rem 0 1rem; }
-  a { color: inherit; font-weight: 500; text-underline-offset: 3px; }
-  :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
-  video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border: 1px solid var(--border); border-radius: .875rem; background: var(--muted); }
-  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem 2rem; margin: 1.1rem 0 0; }
-  dt { font-size: .85rem; font-weight: 500; color: var(--quiet); } dd { margin: 0; }
-  .note { padding: .9rem 1.1rem; border-radius: .875rem; background: var(--muted); max-width: none; }
-  .try a { display: inline-block; margin-right: .75rem; padding: .55rem 1.1rem; border-radius: .625rem; background: var(--foreground); color: var(--background); text-decoration: none; }
-  footer { margin-top: 4rem; padding-top: 1.25rem; border-top: 1px solid var(--border); color: var(--quiet); font-size: .9rem; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1, p, dl, dd, ul { margin: 0; }
+h1 { text-wrap: balance; }
+img, svg, video { display: block; width: 100%; height: auto; }
+video { aspect-ratio: 16 / 9; }
+a { color: inherit; }
+.wide { max-width: 74rem; margin: 0 auto; padding: 0 clamp(1.1rem, 4vw, 3rem); }
+.try { display: inline-block; text-decoration: none; transition: translate 160ms; }
+.try:hover { translate: 0 -3px; }
+:focus-visible { outline: 4px solid var(--ring); outline-offset: 4px; }
+@media (prefers-reduced-motion: reduce) { .try { transition: none; } .try:hover { translate: none; } }
+body { --ring: #15181a; --bar: #2b3034; --accent: #ffd400; --foreground: #15181a; --frame: .8rem; color: #fff; background: #0a7a43; font: 1.15rem/1.5 Overpass, "Segoe UI", sans-serif; }
+.sign { margin-top: 2rem; margin-bottom: 2.5rem; padding: clamp(1.4rem, 4vw, 3rem); border: 7px solid #fff; border-radius: 2rem; display: grid; grid-template-columns: 1.7fr 1fr; gap: 1.5rem 3rem; align-items: end; }
+.name { font-size: 1.4rem; font-weight: 900; }
+h1 { margin-top: .25em; font-size: clamp(2.6rem, 6.6vw, 5.4rem); font-weight: 900; line-height: .98; letter-spacing: -.02em; }
+.try { margin: 1.2rem 0 .8rem; padding: .95rem 1.6rem .75rem; border-radius: .7rem; color: #15181a; background: #ffd400; font-size: 1.4rem; font-weight: 900; }
+.small { font-size: 1rem; }
+.lanes { margin: 0; }
+.lanes li { max-width: 74rem; margin: 0 auto; padding-left: clamp(1.1rem, 4vw, 3rem); padding-right: clamp(1.1rem, 4vw, 3rem); }
+.car p { margin: 0; font: 1.15rem/1.45 "Courier Prime", monospace; }
+.car h2 { font: 800 1.1rem Overpass, sans-serif; }
+.car del { text-decoration: line-through #e0231d .16em; text-decoration-skip-ink: none; }
+.car ins { font-family: "Permanent Marker", cursive; text-decoration: none; color: #b51914; }
+.yellow { padding: 3rem 0; color: #15181a; background: #ffd400; }
+video { border: 7px solid #15181a; border-radius: 1.2rem; }
+dl { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 1rem; margin-top: 1.5rem; }
+dl div { padding: 1.1rem 1.3rem; border: 5px solid #15181a; border-radius: 1rem; background: #fff; }
+dt { font-size: 1.3rem; font-weight: 900; }
+footer.wide { padding-top: 1.5rem; padding-bottom: 2.5rem; font-size: .95rem; }
+@media (max-width: 70rem) { .sign { margin-left: 1rem; margin-right: 1rem; } }
+@media (max-width: 50rem) { .sign, dl { grid-template-columns: 1fr; } }
+/* One lane for each brief */
+.lanes { list-style: none; padding: 6px 0; background: linear-gradient(#fff 0 6px, transparent 0), linear-gradient(#fff, #fff) bottom / 100% 6px no-repeat, var(--bar); }
+.lanes li { display: grid; grid-template-columns: minmax(0, 1fr) 11rem minmax(0, 1fr); align-items: center; gap: 1.25rem; padding: 1.4rem 1.25rem; }
+.lanes li + li { border-top: 6px dashed var(--accent); }
+.car { padding: 1rem 1.2rem; border-radius: var(--frame); color: var(--foreground); background: #fff; }
+.car h2 { margin: 0 0 .3rem; }
+.car p { margin: 0 0 .5rem; }
+.lanes li > strong { font-size: 1.3rem; font-weight: 900; }
+.barrier { height: 6.5rem; overflow: visible; }
+.barrier .arm { fill: #e0312b; } .barrier .arm + path { fill: #fff; } .barrier .post { fill: #cfd5d9; }
+@media (max-width: 48rem) {
+  .lanes li { grid-template-columns: minmax(0, 1fr); gap: .6rem; }
+  .barrier { height: 4rem; margin-top: 1.5rem; justify-self: start; order: 1; }
+  .lanes li > strong { order: 2; }
+}
+
 </style>
 </head>
 <body>
-<header>
-  <h1>DraftLane: marketing draft review</h1>
-  <p>Turns a campaign brief into draft copy that a second person must approve before it is saved.</p>
-  <p class="note">This is a prototype running on made-up data. No business uses it.</p>
+<header class="wide sign">
+  <div><p class="name">DraftLane</p><h1>No copy goes out without a second look.</h1></div>
+  <div><p>DraftLane turns a campaign brief into draft copy. Somebody else must approve it before it is saved.</p>
+  <a class="try" href="https://payal-draftlane.vercel.app">Try DraftLane</a><p class="small">No password needed: pick a role. Your changes are yours alone and are deleted after an hour away.</p></div>
 </header>
-<main>
-  <p class="try"><a href="https://payal-draftlane.vercel.app">Try DraftLane</a> No password needed: pick a role. Your changes are yours alone and are deleted after an hour away.</p>
-  <video controls muted playsinline preload="none" poster="demo.jpg" src="demo.mp4" aria-label="DraftLane screen recording: an unsupported discount is refused, the text is corrected, and a separate reviewer approves it"></video>
-  <dl>
-    <div><dt>Worth noticing</dt><dd>A number that is not in the approved facts stops the draft, and nobody can approve their own work.</dd></div>
-    <div><dt>Built with</dt><dd>Python, FastAPI, Pydantic, PostgreSQL. <a href="https://github.com/payal-ghosh/draftlane-marketing-automation/tree/work/serverless">See the code</a></dd></div>
-    <div><dt>Limits</dt><dd>Drafts come from a stand-in, not an AI model. Nothing is posted or sent.</dd></div>
-  </dl>
-</main>
-<footer>
-  <p>Silent screen recording, made on <time datetime="2026-12-29">29 December 2026</time>. Built with AI assistance.</p>
+<ul class="lanes">
+  <li><div class="car"><h2>Draft 1</h2><p>The weekday thali has <del>12</del> <ins>6</ins> dishes.</p></div><svg class="barrier" viewBox="0 0 180 104" aria-hidden="true"><path class="post" d="M8 14h16v90H8z"/><g><path class="arm" d="M4 24h170v20H4z"/><path d="M34 24h28v20H34zM90 24h28v20H90zM146 24h28v20h-28z"/></g></svg><strong>Stopped: 12 is not in the approved facts</strong></li>
+  <li><strong>Approved by a reviewer</strong><svg class="barrier" viewBox="0 0 180 104" aria-hidden="true"><path class="post" d="M8 14h16v90H8z"/><g transform="rotate(-62 16 34) scale(.62 1)"><path class="arm" d="M4 24h170v20H4z"/><path d="M34 24h28v20H34zM90 24h28v20H90zM146 24h28v20h-28z"/></g></svg><div class="car"><h2>Draft 2</h2><p>The weekday thali has 6 dishes.</p></div></li>
+</ul>
+<main class="yellow"><div class="wide">
+<video controls muted playsinline preload="none" poster="demo.jpg" src="demo.mp4" aria-label="DraftLane screen recording: an unsupported discount is refused, the text is corrected in red, and a separate reviewer approves it so the barrier opens"></video>
+<dl>
+  <div><dt>Worth noticing</dt><dd>A number that is not in the approved facts stops the draft, and nobody can approve their own work.</dd></div>
+  <div><dt>Built with</dt><dd>Python, FastAPI, Pydantic, PostgreSQL. <a href="https://github.com/payal-ghosh/draftlane-marketing-automation/tree/work/serverless">See the code</a></dd></div>
+  <div><dt>Limits</dt><dd>Drafts come from a stand-in, not an AI model. Nothing is posted or sent.</dd></div>
+</dl>
+</div></main>
+<footer class="wide">
+  <p>A prototype running on made-up data. No business uses it. Silent screen recording, made on <time datetime="2026-12-31">31 December 2026</time>. Built with AI assistance.</p>
   <p>© 2026 payal-ghosh. All rights reserved.</p>
 </footer>
 </body>

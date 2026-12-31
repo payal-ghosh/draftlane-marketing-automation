@@ -4,7 +4,7 @@
 
 **Layout:** `run.py` (commands), `src/draftlane/` with `content.py` (input shapes and copy checks), `provider.py` (prompt and mock), `service.py` (runs, review, outbox), `web.py` (API and pages), `hosted.py` (public visitors), `demo.py` (demo data), `auth.py`, `db.py`, `cli.py`, `migrations/`, `templates/`.
 
-**Look:** neutral surfaces, thin borders and tinted status labels, modelled on the ReUI component library (reui.io). None of its code is used. Light and dark follow the system setting.
+**Look:** road signs, with Overpass lettering. Each brief has a lane, and its draft waits at a barrier until somebody else approves it. Changes between versions are marked in red, like corrections on paper. All of it is in `style.css` and the templates. There is one colour scheme, not a dark one. Fonts load from Google Fonts, with a system font as the fallback.
 
 **Run and test:** see the README. The local log is `var/events.log`.
 
@@ -22,4 +22,4 @@
 
 **Done:** A01 to A10 with the mock provider. **Open:** the list at the end of [REQUIREMENTS.md](REQUIREMENTS.md).
 
-**Latest interface checks:** [Desktop, phone and dark mode](UI_VERIFICATION.md), with updated screenshots.
+**Latest interface checks:** [Desktop and phone](UI_VERIFICATION.md), with updated screenshots.

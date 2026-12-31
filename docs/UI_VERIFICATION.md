@@ -1,27 +1,19 @@
 # Interface verification
 
-GitHub baseline: `payal-ghosh/draftlane-marketing-automation`, branch `work/initial-build`, commit `e7ed8e1`. The remote commit matched the clean local checkout before this change. Results below describe the subsequent local refinements, checked on 28 December 2026.
+Checked on 31 December 2026 after the redesign, on a developer's computer with made-up data.
 
-## Presentation
+## What changed
 
-Branded navigation, queue counts and a framed workspace make status easier to scan. Forms wrap on phones, inputs are larger, and the brief and draft stack into one column.
-
-The look follows [ReUI](https://reui.io): neutral surfaces, thin borders, compact controls and restrained status colours. It uses the existing app stack; no ReUI source or new package installation was needed.
+Each brief has a lane, and its draft waits at a barrier until a reviewer opens it. Changes between versions are marked in red.
 
 ## Evidence
 
-`python -m unittest`: **27 tests passed**. Installed Chromium with Playwright, synthetic data in separate demo stores:
+- `python -m unittest`: 37 tests passed.
+- Chromium at 1366 and 360 px: no page overflow and no script errors. Wide tables and pictures scroll inside their own frames.
+- The demo recording runs through the main steps and stops if one gives the wrong result.
 
-- 1366px, light: passed (7 screen checks).
-- 360px, light: passed (7 screen checks).
-- 390px, dark: passed (7 screen checks).
-
-- unapproved claim rejected, keyboard edit, independent review, outbox file.
-
-No page overflow, clipped form controls, browser script errors or external HTTP requests were observed. Wide tables scroll within their own frames.
-
-[Desktop](screenshots/queue-1366.png) · [Phone](screenshots/queue-360.png) · [Phone, dark](screenshots/queue-390-dark.png)
+[Desktop](screenshots/queue-1366.png) · [Phone](screenshots/queue-360.png)
 
 ## Limits
 
-Phone checks use Chromium touch emulation. Physical iOS/Android devices, Safari, Firefox and screen readers were not checked. Existing product limitations remain in the README.
+The phone check uses a narrow browser window, not a real phone. Safari, Firefox and screen readers were not checked. The fonts need an internet connection; without one, system fonts are used.

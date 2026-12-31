@@ -6,7 +6,7 @@
 {% if busy %}<p role="status">Creating a draft. This page updates by itself.</p>
 {% elif run and run.state == 'failed' %}<p class="alert">The last run failed ({{ run.error_code }}, {{ run.attempt }} attempt{{ 's' if run.attempt != 1 }}). {% if run.error_code in ('invalid_reply', 'failed_checks') %}The reply did not pass the checks. Create another draft.{% else %}An operator can retry a temporary failure under Runs.{% endif %}</p>{% endif %}
 <div class="columns">
-<section>
+<section class="panel">
   <h2>Brief</h2>
   <dl>
     <div><dt>Objective</dt><dd>{{ brief.objective }}</dd></div>
@@ -18,7 +18,7 @@
   <h3>Approved facts</h3>
   <ul>{% for id, fact in brief.facts.items() %}<li>{{ id }}: {{ fact }}{% if id in used %} <strong>(used)</strong>{% endif %}</li>{% endfor %}</ul>
 </section>
-<section>
+<section class="panel">
   {% if draft %}
   <h2>Draft {{ draft.version }} {{ badge(draft.status) }}</h2>
   {% if draft.subject %}<p><strong>Subject:</strong> {{ draft.subject }}</p>{% endif %}
@@ -55,7 +55,7 @@
 {% endif %}
 
 {% if changes %}<h2>Changes since version {{ versions[1].version }}</h2>
-<ul class="diff">{% for line in changes %}<li class="{{ {'+': 'added', '-': 'removed'}.get(line[0], 'same') }}">{{ {'+': 'Added: ', '-': 'Removed: '}.get(line[0], '') }}{{ line[2:] }}</li>{% endfor %}</ul>{% endif %}
+<ul class="diff">{% for line in changes %}<li>{% if line[0] == '-' %}<small>Removed:</small> <del>{{ line[2:] }}</del>{% elif line[0] == '+' %}<small>Added:</small> <ins>{{ line[2:] }}</ins>{% else %}{{ line[2:] }}{% endif %}</li>{% endfor %}</ul>{% endif %}
 
 {% if versions %}<h2>Versions</h2>
 <div class="scroll"><table><thead><tr><th>Version</th><th>Status</th><th>Author</th><th>Decision</th><th>Text</th></tr></thead>
