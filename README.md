@@ -1,6 +1,6 @@
 # DraftLane
 
-[Watch the DraftLane demo](https://payal-ghosh.github.io/draftlane-marketing-automation/)
+[Try DraftLane](https://payal-draftlane.vercel.app) or [watch the DraftLane demo](https://payal-ghosh.github.io/draftlane-marketing-automation/)
 
 DraftLane turns a campaign brief into draft copy that a second person must approve. It keeps every version, checks numbers and banned terms against the brief, and saves approved copy as a local file. It never posts or sends anything.
 
