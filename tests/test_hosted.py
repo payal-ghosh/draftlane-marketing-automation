@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from tests.support import DatabaseTest
 from draftlane import hosted
-from draftlane.db import SHARED
+from draftlane.db import SHARED, connect
 from draftlane.hosted import Busy
 from draftlane.web import app
 
@@ -68,6 +68,17 @@ class HostedTests(DatabaseTest):
         self.assertEqual(self.visitor("reviewer").get("/outbox").json(), [])
         self.enter(client, "editor", fresh="yes")
         self.assertNotIn("Draft 2", client.get(self.page(client)).text)
+
+    def test_a_new_visitor_does_not_hold_up_the_next(self):
+        def seed(*args):
+            with connect() as other:
+                lock = "SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 0)) AS free"
+                free.append(other.execute(lock, (SHARED,)).fetchone()["free"])
+            return real_seed(*args)
+        free, real_seed = [], hosted.seed
+        with patch.object(hosted, "seed", seed):
+            self.visitor()
+        self.assertEqual(free, [True])
 
     def test_nothing_opens_without_choosing_a_role(self):
         client = TestClient(app, base_url="https://demo.example")
