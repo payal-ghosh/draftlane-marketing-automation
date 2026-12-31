@@ -1,6 +1,6 @@
 # DraftLane
 
-[Watch the DraftLane demo](https://payal-ghosh.github.io/draftlane-marketing-automation/)
+[Try DraftLane](https://payal-draftlane.vercel.app) or [watch the DraftLane demo](https://payal-ghosh.github.io/draftlane-marketing-automation/)
 
 DraftLane turns a campaign brief into draft copy that a second person must approve. It keeps every version, checks numbers and banned terms against the brief, and saves approved copy as a file to download. It never posts or sends anything.
 
@@ -94,7 +94,7 @@ python -m tests.evaluate
 2. In Vercel, import this repository and add two environment variables: `DRAFTLANE_DATABASE_URL`, the *transaction pooler* connection string, and `CRON_SECRET`, a random string of at least 16 characters.
 3. Deploy. The first visitor creates the tables.
 
-Supabase pauses a free project after a week without activity. This setup has not been tested online yet.
+Supabase pauses a free project after a week without activity. This setup runs at https://payal-draftlane.vercel.app.
 
 ## Limitations
 

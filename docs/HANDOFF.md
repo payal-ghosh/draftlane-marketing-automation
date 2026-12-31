@@ -1,6 +1,6 @@
 # Handoff
 
-**What it is:** a local drafting and review workflow. Python, FastAPI, Pydantic, PostgreSQL. The app is not deployed.
+**What it is:** a local drafting and review workflow. Python, FastAPI, Pydantic, PostgreSQL. The app is live at https://payal-draftlane.vercel.app, from the `work/serverless` branch.
 
 **Layout:** `run.py` (commands), `src/draftlane/` with `content.py` (input shapes and copy checks), `provider.py` (prompt and mock), `service.py` (runs, review, outbox), `web.py` (API and pages), `hosted.py` (public visitors), `demo.py` (demo data), `auth.py`, `db.py`, `cli.py`, `migrations/`, `templates/`.
 
