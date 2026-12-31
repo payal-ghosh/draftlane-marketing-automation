@@ -11,9 +11,9 @@ from tests.support import EDITOR, LEAD, REVIEWER, ROOT, WorkflowCase, brief, rep
 INSTAGRAM = {"channel": "instagram", "campaign_id": "C04", "tone": "playful"}
 # name, brief changes, first provider replies, what happens next, expected result
 CASES = [
-    ("Plain email", {}, [], "approve", "exported"),
-    ("Plain Instagram post", INSTAGRAM, [], "approve", "exported"),
-    ("Email with results", {"summary": summary()}, [], "approve", "exported"),
+    ("Plain email", {}, [], "approve", "approved"),
+    ("Plain Instagram post", INSTAGRAM, [], "approve", "approved"),
+    ("Email with results", {"summary": summary()}, [], "approve", "approved"),
     ("Results for another campaign", {**INSTAGRAM, "summary": summary()}, [], None, "refused 422"),
     ("No approved facts", {"approved_facts": []}, [], None, "refused 422"),
     ("No call to action", {**INSTAGRAM, "cta": " "}, [], None, "refused 422"),
@@ -22,9 +22,9 @@ CASES = [
     ("Reply invents a discount", {}, [reply("Enjoy a 90% discount.")], None, "failed_checks"),
     ("Reply uses a prohibited term", INSTAGRAM, [reply("The cheapest thali.", subject="")], None, "failed_checks"),
     ("Reply is not valid JSON", {}, ["Here is your draft!"], None, "invalid_reply"),
-    ("Provider fails twice, then answers", INSTAGRAM, [http_error(503), http_error(503)], "approve", "exported"),
-    ("Same request sent twice", {}, [], "duplicate", "exported"),
-    ("Draft edited while under review", INSTAGRAM, [], "stale", "exported"),
+    ("Provider fails twice, then answers", INSTAGRAM, [http_error(503), http_error(503)], "approve", "approved"),
+    ("Same request sent twice", {}, [], "duplicate", "approved"),
+    ("Draft edited while under review", INSTAGRAM, [], "stale", "approved"),
     ("Author approves own draft", {}, [], "self", "refused 403"),
 ]
 
@@ -46,7 +46,8 @@ class Evaluation(WorkflowCase):
             return run["error_code"], "Yes" if valid else "No", "Yes" if valid else "Not checked", 0, "None"
         draft, edits = self.draft(brief_id), 0
         if step == "duplicate":
-            key = self.db.execute("SELECT request_key FROM requests WHERE result_id = ?", (run["id"],)).fetchone()[0]
+            key = self.db.execute("SELECT request_key FROM requests WHERE result_id = %s",
+                                  (run["id"],)).fetchone()["request_key"]
             again, created = service.request_run(self.db, EDITOR, brief_id, key, MockProvider())
             assert (again, created) == (run["id"], False)
         if step == "stale":
@@ -66,7 +67,6 @@ class Evaluation(WorkflowCase):
                 return f"refused {exc.status}", "Yes", "No", 0, "None"
         rejected = step == "reject"
         self.decide(draft, "rejected" if rejected else "approved", REVIEWER, "Not a real message" if rejected else None)
-        service.export_pending(self.db, self.outbox)
         return self.draft(brief_id)["status"], "Yes", "No", edits, "Rejected" if rejected else "Approved"
 
 
@@ -77,15 +77,14 @@ def evaluate():
         case.setUp()
         try:
             result = case.run_case(changes, list(script), step)
-            exported = case.db.execute("SELECT COUNT(*) FROM outbox o LEFT JOIN decisions d ON d.draft_id = o.draft_id"
-                                       " AND d.version = o.version AND d.outcome = 'approved'"
-                                       " WHERE d.actor IS NULL").fetchone()[0]
-            files = len(list(case.outbox.glob("*"))) if case.outbox.exists() else 0
+            files = case.count("outbox")
+            unapproved = case.value("SELECT COUNT(*) FROM outbox o LEFT JOIN decisions d ON d.draft_id = o.draft_id"
+                                    " AND d.version = o.version AND d.outcome = 'approved' WHERE d.actor IS NULL")
         finally:
             case.doCleanups()
         rows.append({"name": name, "channel": brief(**changes)["channel"], "expected": expected, "result": result[0],
                      "valid": result[1], "blocked": result[2], "edits": result[3], "decision": result[4],
-                     "files": files, "unapproved": exported})
+                     "files": files, "unapproved": unapproved})
     return rows
 
 

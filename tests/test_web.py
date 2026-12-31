@@ -1,37 +1,27 @@
 """The API and pages, through HTTP."""
-import os
 import re
-import sqlite3
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
+import psycopg
 from fastapi.testclient import TestClient
 
-from draftlane.cli import USERS, reset, seed
-from draftlane.db import connect, migrate
+from tests.support import DatabaseTest, brief, summary
+from draftlane.db import connect, drop, migrate
+from draftlane.demo import USERS, seed
 from draftlane.provider import MockProvider, http_error
 from draftlane.web import app
-from tests.support import brief, summary
 
 
-class WebTests(unittest.TestCase):
+class WebTests(DatabaseTest):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
-        self.addCleanup(folder.cleanup)
-        self.path = Path(folder.name) / "web.db"
-        migrate(self.path)
-        seed(self.path, "test-only")
-        for patcher in (patch.dict(os.environ, {"DRAFTLANE_DB": str(self.path)}),
+        super().setUp()
+        seed(self.db, "test-only")
+        for patcher in (patch("draftlane.web.connect", lambda: connect(self.schema)),
                         patch.object(app.state, "provider", MockProvider())):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.brief_id, self.draft_id = (self.value(f"SELECT {c} FROM drafts") for c in ("brief_id", "id"))
-
-    def value(self, sql):
-        with connect(self.path) as db:
-            return db.execute(sql).fetchone()[0]
 
     def client(self, name=None):
         client = TestClient(app, base_url="http://localhost", raise_server_exceptions=False)
@@ -68,9 +58,13 @@ class WebTests(unittest.TestCase):
         self.assertEqual(editor.post(url, json=self.decision()).status_code, 403)
         self.assertEqual(reviewer.post(url, json=self.decision(content_hash="old")).status_code, 409)
         self.assertEqual(reviewer.post(url, json=self.decision(outcome="rejected")).status_code, 422)
-        self.assertEqual(reviewer.post(url, json=self.decision()).json(), {"status": "exported"})
+        self.assertEqual(reviewer.post(url, json=self.decision()).json(), {"status": "approved"})
         self.assertEqual([r["draft_id"] for r in reviewer.get("/outbox").json()], [self.draft_id])
-        self.assertEqual(len(list((self.path.parent / "outbox").iterdir())), 1)
+        file = reviewer.get(f"/outbox/{self.draft_id}/1.csv")
+        self.assertIn("attachment", file.headers["content-disposition"])
+        self.assertIn(self.draft_id, file.text)
+        self.assertEqual(reviewer.get(f"/outbox/{self.draft_id}/2.csv").status_code, 404)
+        self.assertEqual(self.client().get(f"/outbox/{self.draft_id}/1.csv").status_code, 401)
 
     def test_A01_invalid_input_is_422(self):
         editor = self.client("editor")
@@ -79,6 +73,8 @@ class WebTests(unittest.TestCase):
         self.assertEqual(editor.post("/briefs", json=brief()).status_code, 422)  # no key
         self.assertEqual(editor.post("/briefs", json=["x"], headers={"Idempotency-Key": "k"}).status_code, 422)
         self.assertEqual(editor.post("/briefs", content=b"x" * 70000).status_code, 413)
+        nul = editor.post("/briefs", json=brief(campaign_id="C\0"), headers={"Idempotency-Key": "k"})
+        self.assertEqual(nul.status_code, 422)
         self.assertEqual(app.state.provider.calls, 0)
 
     def test_pages(self):
@@ -122,23 +118,23 @@ class WebTests(unittest.TestCase):
         self.assertEqual(operator.post(f"/runs/{run}/retry").status_code, 202)
         self.assertEqual(self.value("SELECT MAX(version) FROM drafts"), 2)
 
-    def test_C06_failures_keep_the_approval_and_stay_readable(self):
-        reviewer, operator = self.client("reviewer"), self.client("operator")
-        with patch("draftlane.service.os.replace", side_effect=OSError("disk full")):
-            done = reviewer.post(f"/drafts/{self.draft_id}/review", json=self.decision())
-        self.assertEqual(done.json(), {"status": "approved"})
-        self.assertIn("Waiting", operator.get("/ui/outbox").text)
-        operator.post("/ui/outbox/export", data={"csrf": operator.csrf})
-        self.assertEqual(self.value("SELECT status FROM drafts"), "exported")
-        with patch("draftlane.web.service.load_brief", side_effect=sqlite3.OperationalError("disk I/O error")):
-            page = operator.get(f"/ui/briefs/{self.brief_id}")
+    def test_C06_failures_change_nothing_and_stay_readable(self):
+        reviewer = self.client("reviewer")
+        with patch("draftlane.service._artifact", side_effect=psycopg.OperationalError("disk full")):
+            failed = reviewer.post(f"/drafts/{self.draft_id}/review", json=self.decision())
+        self.assertEqual(failed.status_code, 503)
+        self.assertNotIn("disk full", failed.text)
+        self.assertEqual(self.value("SELECT status FROM drafts"), "pending_review")
+        self.assertEqual(self.value("SELECT COUNT(*) FROM decisions"), 0)
+        with patch("draftlane.web.service.load_brief", side_effect=psycopg.OperationalError("disk I/O error")):
+            page = reviewer.get(f"/ui/briefs/{self.brief_id}")
         self.assertEqual(page.status_code, 503)
         self.assertNotIn("disk I/O", page.text)
 
     def test_C01_demo_repeats_cleanly(self):
-        reset(self.path)
-        migrate(self.path)
-        seed(self.path, "test-only")
+        drop(self.db)
+        migrate(self.db)
+        seed(self.db, "test-only")
         self.assertEqual((self.value("SELECT COUNT(*) FROM users"), self.value("SELECT COUNT(*) FROM drafts")),
                          (len(USERS), 1))
 

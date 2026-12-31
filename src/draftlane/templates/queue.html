@@ -1,19 +1,16 @@
 {% extends "base.html" %}
 {% from "badge.html" import badge %}
+{% macro barrier(open) %}<svg class="barrier" viewBox="0 0 180 104" aria-hidden="true"><path class="post" d="M8 14h16v90H8z"/><g{% if open %} transform="rotate(-62 16 34) scale(.62 1)"{% endif %}><path class="arm" d="M4 24h170v20H4z"/><path d="M34 24h28v20H34zM90 24h28v20H90zM146 24h28v20h-28z"/></g></svg>{% endmacro %}
 {% block title %}Queue{% endblock %}
 {% block main %}
 <h1>Queue</h1>
 <p class="quiet">Follow each brief from its first draft to an approved file.</p>
-<div class="summary-grid" aria-label="Queue overview">
-  <dl><dt>Briefs</dt><dd>{{ rows|length }}</dd></dl>
-  <dl><dt>Awaiting review</dt><dd>{{ rows|selectattr('status', 'equalto', 'pending_review')|list|length }}</dd></dl>
-  <dl><dt>Failed runs</dt><dd>{{ rows|selectattr('run_state', 'equalto', 'failed')|list|length }}</dd></dl>
-</div>
-{% if rows %}<div class="scroll"><table>
-<thead><tr><th>Campaign</th><th>Channel</th><th>Status</th><th>Version</th><th>Age</th><th>Author</th><th></th></tr></thead>
-<tbody>{% for r in rows %}<tr><td>{{ r.campaign_id }}</td><td>{{ r.channel|words }}</td>
-<td>{% if r.run_state in ('queued', 'generating') %}{{ badge(r.run_state) }}{% elif r.status %}{{ badge(r.status) }}{% if r.run_state == 'failed' %} <span class="badge warning">Last run failed</span>{% endif %}{% else %}<span class="badge warning">Run failed</span>{% endif %}</td>
-<td>{{ r.version or '' }}</td><td>{{ (r.drafted_at or r.created_at)|age }}</td><td>{{ r.author }}</td>
-<td><a href="/ui/briefs/{{ r.id }}">Open {{ r.campaign_id }}</a></td></tr>{% endfor %}</tbody></table></div>
+{% if rows %}<ul class="lanes">{% for r in rows %}{% set through = r.status == 'approved' %}
+<li>{% if through %}<strong>Approved, so it goes through</strong>{{ barrier(true) }}{% endif %}
+<div class="car"><h2>{{ r.campaign_id }}, {{ r.channel }}</h2>
+<p>{% if r.run_state in ('queued', 'generating') %}{{ badge(r.run_state) }}{% elif r.status %}{{ badge(r.status) }}{% if r.run_state == 'failed' %} <span class="badge warning">Last run failed</span>{% endif %}{% else %}<span class="badge warning">Run failed</span>{% endif %}</p>
+<p>{% if r.version %}Version {{ r.version }}, {% endif %}{{ (r.drafted_at or r.created_at)|age }} old, by {{ r.author }}</p>
+<a href="/ui/briefs/{{ r.id }}">Open {{ r.campaign_id }}</a></div>
+{% if not through %}{{ barrier(false) }}<strong>{{ 'Waits for a reviewer' if r.status == 'pending_review' else 'Turned back' if r.status == 'rejected' else 'Not ready yet' }}</strong>{% endif %}</li>{% endfor %}</ul>
 {% else %}<p>No briefs yet.{% if 'editor' in actor.roles %} <a href="/ui/new">Write the first one</a>.{% endif %}</p>{% endif %}
 {% endblock %}

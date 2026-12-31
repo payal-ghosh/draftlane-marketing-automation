@@ -1,16 +1,21 @@
-"""A01 to A10 against a real database file."""
+"""A01 to A10 against a real database."""
 import csv
+import hashlib
 import io
 import json
-import sqlite3
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest.mock import Mock, patch
 
+from psycopg import errors
+
+from tests.support import EDITOR, LEAD, OPERATOR, REVIEWER, WorkflowCase, brief, reply, summary
 from draftlane import service
 from draftlane.content import Brief, Copy, check_copy, performance_note
+from draftlane.db import connect
 from draftlane.provider import MockProvider, http_error, timeout_error
 from draftlane.service import Refused
-from tests.support import EDITOR, LEAD, OPERATOR, REVIEWER, WorkflowCase, brief, reply, summary
 
 
 class WorkflowTests(WorkflowCase):
@@ -43,7 +48,7 @@ class WorkflowTests(WorkflowCase):
         self.assertEqual(service.request_run(self.db, EDITOR, first, "run", provider), (run, False))
         self.refuses(409, service.request_run, self.db, EDITOR, first, "another", provider)
         for _ in range(2):
-            service.process_run(self.path, run, provider)
+            service.process_run(self.db, run, provider)
         self.assertEqual(provider.calls, 1)
 
     def test_A03_instructions_in_a_brief_change_nothing(self):
@@ -130,40 +135,43 @@ class WorkflowTests(WorkflowCase):
         kept = self.db.execute("SELECT * FROM drafts WHERE version = 1").fetchone()
         self.assertEqual((kept["body"], kept["status"]), (first["body"], "rejected"))
         for sql in ("UPDATE drafts SET body = 'x'", "DELETE FROM drafts"):
-            with self.assertRaises(sqlite3.IntegrityError):
+            with self.assertRaises(errors.RaiseException):
                 self.db.execute(sql)
 
-    def test_A08_crash_between_file_and_acknowledgement(self):
+    def test_A08_the_file_is_saved_with_the_approval(self):
         brief_id, _ = self.run_brief(brief(summary=summary()))
-        self.decide(self.draft(brief_id))
-        with patch("draftlane.service.transaction", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
-            service.export_pending(self.db, self.outbox)
-        self.assertEqual(len(list(self.outbox.iterdir())), 1)
-        self.assertIsNone(self.db.execute("SELECT exported_at FROM outbox").fetchone()[0])
-        for _ in range(2):
-            service.export_pending(self.db, self.outbox)
-        file, = self.outbox.iterdir()
-        self.assertEqual(self.draft(brief_id)["status"], "exported")
-        row, = csv.DictReader(io.StringIO(file.read_text(encoding="utf-8-sig")))
+        draft = self.draft(brief_id)
+        self.refuses(404, service.approved_file, self.db, draft["id"], 1)
+        self.decide(draft)
+        saved, = service.outbox(self.db)
+        file = service.approved_file(self.db, draft["id"], 1)
+        self.assertEqual(hashlib.sha256(file).hexdigest(), saved["output_hash"])
+        row, = csv.DictReader(io.StringIO(file.decode("utf-8-sig")))
         self.assertEqual((row["version"], row["approved_by"]), ("1", "reviewer"))
         self.assertIn("ROAS 2.88×", row["performance_note"])
 
-    def test_A08_changed_file_is_not_overwritten(self):
+    def test_A06_simultaneous_reviews_give_one_decision(self):
         brief_id, _ = self.run_brief()
-        draft = self.draft(brief_id)
-        self.decide(draft)
-        self.outbox.mkdir()
-        file = self.outbox / f"{draft['id']}_v1.csv"
-        file.write_text("something else")
-        service.export_pending(self.db, self.outbox)
-        self.assertEqual(file.read_text(), "something else")
-        self.assertEqual(self.draft(brief_id)["status"], "approved")
+        draft, gate = self.draft(brief_id), Barrier(2)
+
+        def reviewer(outcome):
+            with connect(self.schema) as db:
+                gate.wait()
+                try:
+                    service.review(db, REVIEWER, draft["id"], 1, draft["content_hash"], outcome, "Checked", True)
+                    return "saved"
+                except Refused as exc:
+                    return exc.status
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertCountEqual(pool.map(reviewer, ("approved", "rejected")), ["saved", 409])
+        self.assertEqual(self.count("decisions"), 1)
 
     def test_A08_nothing_enters_the_outbox_without_approval(self):
         brief_id, _ = self.run_brief()
         draft = self.draft(brief_id)
-        with self.assertRaisesRegex(sqlite3.IntegrityError, "not approved"):
-            self.db.execute("INSERT INTO outbox VALUES (?, 1, 'x', 'now', NULL)", (draft["id"],))
+        with self.assertRaisesRegex(errors.RaiseException, "not approved"):
+            self.db.execute("INSERT INTO outbox (draft_id, version, file, output_hash, created_at) VALUES (%s, 1, '', 'x', 'now')", (draft["id"],))
         with patch("draftlane.service._artifact", side_effect=OSError), self.assertRaises(OSError):
             self.decide(draft)
         self.assertEqual((self.count("decisions"), self.draft(brief_id)["status"]), (0, "pending_review"))
@@ -191,7 +199,7 @@ class WorkflowTests(WorkflowCase):
         self.assertEqual((run["state"], run["error_code"]), ("failed", "timeout"))
         self.refuses(403, service.retry_run, self.db, EDITOR, run["id"], provider)
         again = service.retry_run(self.db, OPERATOR, run["id"], provider)
-        service.process_run(self.path, again, provider)
+        service.process_run(self.db, again, provider)
         self.assertEqual(self.draft(brief_id)["author"], "editor")
         self.refuses(409, service.retry_run, self.db, OPERATOR, run["id"], provider)
 
@@ -200,9 +208,9 @@ class WorkflowTests(WorkflowCase):
         brief_id, _ = service.create_brief(self.db, EDITOR, brief(), "b")
         run_id, _ = service.request_run(self.db, EDITOR, brief_id, "r", provider)
         with self.assertRaises(KeyboardInterrupt):  # stopped during the wait after the second attempt
-            service.process_run(self.path, run_id, provider, Mock(side_effect=[None, KeyboardInterrupt]))
-        self.assertEqual(service.recover(self.path), [run_id])
-        service.process_run(self.path, run_id, provider, self.waits.append)
+            service.process_run(self.db, run_id, provider, Mock(side_effect=[None, KeyboardInterrupt]))
+        self.assertEqual(service.recover(self.db), [run_id])
+        service.process_run(self.db, run_id, provider, self.waits.append)
         run = self.db.execute("SELECT * FROM runs").fetchone()
         self.assertEqual((run["state"], run["attempt"], provider.calls), ("failed", 3, 3))
 
